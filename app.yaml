@@ -1,0 +1,9 @@
+command: ["streamlit", "run", "app.py"]
+
+env:
+  - name: LAKEBASE_CONNECTION_MODE
+    value: "app-resource"
+  - name: ENDPOINT_NAME
+    valueFrom: "lakebase-demo"
+  - name: CUSTOMER_CONTEXT_TABLE
+    value: ""
