@@ -1,7 +1,4 @@
 streamlit
 pandas
-numpy
-altair
-flask
 psycopg[binary,pool]
 databricks-sdk>=0.81.0

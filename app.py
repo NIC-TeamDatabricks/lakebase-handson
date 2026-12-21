@@ -27,11 +27,8 @@ AUTO_CALC_COLS = ["不足数"]
 # 手で入力する列(編集可能にするのはこの2列だけ) — 列名にマークを付けて区別する
 HAND_INPUT_COLS = ["出庫依頼数", "メーカー発注"]
 # 不足数 > 0 のセルだけに適用する強調スタイル(該当セルの色付けに使用)
-# 閲覧者のテーマ(ライト/ダーク)に合わせて見やすい色を使い分ける
-if st.context.theme["type"] == "dark":
-    SHORTAGE_STYLE = "background-color: #3B252A;color: #FF7070;font-weight: 600;"  # ダークモード用
-else:
-    SHORTAGE_STYLE = "background-color: #FDECEC;color: #B42318;font-weight: 600;"  # ライトモード用
+# 半透明の赤背景はライト/ダークどちらのテーマでも読める(文字色はテーマ継承・太字で強調)
+SHORTAGE_STYLE = "background-color: rgba(180,35,24,0.16);color: #E05A5A;font-weight: 600;"
 # 編集を禁止する列(手入力2列以外のすべて)
 LOCKED_COLS = [c for c in COLUMNS if c not in HAND_INPUT_COLS]
 HAND_INPUT_MARK = "✍️"
@@ -190,7 +187,7 @@ if auto_calc:
 
 st.data_editor(
     highlight_shortage(st.session_state.plan_df),
-    hide_index=True, use_container_width=True, num_rows="dynamic",
+    hide_index=True, use_container_width=True, num_rows="fixed",
     key=f"plan_{st.session_state.editor_ver}", on_change=apply_edits,
     # 手入力2列(出庫依頼数・メーカー発注)以外はすべて変更不可
     disabled=LOCKED_COLS,

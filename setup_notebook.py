@@ -57,7 +57,6 @@ for p in projects:
 # Project ごとのブランチ列挙と 親+子 構造の確認
 # ドキュメント上の制限: ブランチ 3/Project
 BRANCHES_LIMIT = 3
-#ROOT_BRANCHES_LIMIT = 3
 
 for p in projects:
     branches = list(w.postgres.list_branches(parent=p.name))
@@ -74,29 +73,25 @@ for p in projects:
             root_count += 1
             kind = "ルート(親)"
         print(f"  - {b.name.split('/')[-1]}: state={state}, protected={protected}, {kind}")
-    #print(f"  → ルート(親)ブランチ: {root_count} / {ROOT_BRANCHES_LIMIT}")
-    #print(f"  → 子ブランチ: {child_count}  (親+子合計 {len(branches)})")
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Lakebase Project / Branchを作成
+# MAGIC ## Lakebase Projectを作成
 # MAGIC
 # MAGIC 1. 最初に下のセルを Run all してウィジェットを表示（既定値では **何も作らない**）
 # MAGIC 2. 上部ウィジェットで Project ID / Branch名を入力し、`3. 実行確認`を`作成を実行`へ変更
 # MAGIC 3. 作成セルを再実行すると Project（`production` Branch＋primary compute 自動作成）とBranchが作られ、そのBranchに `stock_plan` テーブル＋初期データ8件も登録される
 # MAGIC
-# MAGIC * Project は **3個/ワークスペース** の枠を1つ消費します（Free Edition実証済み）
-# MAGIC * Branchは同じProject内の production Branchからコピー作成する
+# MAGIC * Project は **3個/ワークスペース** の枠を1つ消費
 # MAGIC * 削除は Lakebase UI から行う（BranchはTTL未満ならUIで削除可。Projectの削除は取り返しがつかないので注意）
 
 # COMMAND ----------
 
 # DBTITLE 1,作成パラメータ（ウィジェット）
 # 作成対象の入力（上部ウィジェット）。既定の「確認のみ」では何も作らない
-dbutils.widgets.text("new_project_id", "stock-management", "1. 作成するroject ID")
-dbutils.widgets.text("new_branch_id", "my-branch", "2. 作成するBranch ID")
-dbutils.widgets.dropdown("confirm_create", "確認のみ", ["確認のみ", "作成を実行"], "3. 実行確認")
+dbutils.widgets.text("new_project_id", "stock-management", "1. 作成するProject ID")
+dbutils.widgets.dropdown("confirm_create", "確認のみ", ["確認のみ", "作成を実行"], "2. 実行確認")
 
 # COMMAND ----------
 
@@ -138,53 +133,14 @@ else:
 
 # COMMAND ----------
 
-# DBTITLE 1,Branch作成
-# Branch作成（production からコピー作成。Branchには有効期限が必要なので no_expiry=True）
-import re
-from databricks.sdk.errors.platform import BadRequest
-from databricks.sdk.service.postgres import Branch, BranchSpec
-
-# Branchは「1. Project ID」と同じProject内に作る
-BRANCH_PROJECT = dbutils.widgets.get("new_project_id").strip().removeprefix("projects/")
-BRANCH_PARENT = f"projects/{BRANCH_PROJECT}"
-BRANCH_ID = dbutils.widgets.get("new_branch_id").strip()
-CONFIRM = dbutils.widgets.get("confirm_create")
-
-if not re.fullmatch(r"[a-z][a-z0-9-]{0,62}", BRANCH_ID):
-    raise ValueError(f"Branch ID が不正: {BRANCH_ID!r}")
-
-existing_branches = {b.name.rsplit("/", 1)[-1] for b in w.postgres.list_branches(parent=BRANCH_PARENT)}
-print(f"{BRANCH_PARENT} の既存Branch ({len(existing_branches)}): {sorted(existing_branches)}")
-
-if CONFIRM != "作成を実行":
-    print(f"[確認のみ] {BRANCH_PARENT}/branches/{BRANCH_ID} は作成しません")
-elif BRANCH_ID in existing_branches:
-    print(f"[skip] {BRANCH_PARENT}/branches/{BRANCH_ID} は既に存在します")
-else:
-    try:
-        op = w.postgres.create_branch(
-            parent=BRANCH_PARENT,
-            branch_id=BRANCH_ID,
-            branch=Branch(spec=BranchSpec(
-                source_branch=f"{BRANCH_PARENT}/branches/production",  # 親は常に production
-                no_expiry=True,  # 無期限。TTLを付けたい場合は ttl=Duration(seconds=...) を指定
-            )),
-        )
-        created = op.wait()
-        print(f"[作成成功] {created.name}")
-    except BadRequest as e:
-        # 制限超過（Branch数や unarchived 上限など）なら理由がここに出る
-        print(f"[作成失敗] {e}")
-
-# COMMAND ----------
-
 # MAGIC %md
-# MAGIC ## 作成したBranchに stock_plan テーブルを作成
+# MAGIC ### 親Branch（production）に stock_plan テーブルを作成
 # MAGIC
-# MAGIC Project / Branch作成と同じウィジェット（`1. Project ID`、`2. Branch ID`、`3. 実行確認`）を使い、**そのBranchのエンドポイントに接続して** `public.stock_plan` テーブルを作成し、初期データ8件を登録します。稼働中の production には触れません。
+# MAGIC Project作成と同じウィジェット（`1. Project ID`、`2. 実行確認`）を使い、**production Branch（Project作成時に自動作成される親Branch）のエンドポイントに接続して** `public.stock_plan` テーブルを作成し、初期データ8件を登録します。
 
 # COMMAND ----------
 
+# DBTITLE 1,import
 # ※ psycopg が無ければ自動インストール。「3. 実行確認」= 作成を実行 のときだけ実行
 import subprocess, sys
 
@@ -199,9 +155,9 @@ import pandas as pd
 # COMMAND ----------
 
 # DBTITLE 1,stock_plan テーブル作成
-# 作成したBranchに stock_plan テーブル作成 → 初期データ登録 → 確認SELECT
+# 親Branch（production）に stock_plan テーブル作成 → 初期データ登録 → 確認SELECT
 PROJECT_ID = dbutils.widgets.get("new_project_id").strip().removeprefix("projects/")
-BRANCH_ID = dbutils.widgets.get("new_branch_id").strip()
+BRANCH_ID = "production"
 CONFIRM = dbutils.widgets.get("confirm_create")
 BRANCH_NAME = f"projects/{PROJECT_ID}/branches/{BRANCH_ID}"
 
@@ -210,7 +166,7 @@ branch_exists = any(b.name == BRANCH_NAME for b in w.postgres.list_branches(pare
 if CONFIRM != "作成を実行":
     print(f"[確認のみ] {BRANCH_NAME} へのテーブル作成は行いません")
 elif not branch_exists:
-    print(f"[skip] {BRANCH_NAME} がありません。先に「Branch作成」セルを実行してください")
+    print(f"[skip] {BRANCH_NAME} がありません。先に「Project 作成」セルを実行してください")
 else:
     endpoints = list(w.postgres.list_endpoints(parent=BRANCH_NAME))
     if not endpoints:
@@ -225,7 +181,7 @@ else:
                          password=token, sslmode="require", connect_timeout=15) as conn:
         cur = conn.cursor()
 
-        # 1. テーブル作成（lakebase_table.sql と同じ定義）
+        # 1. テーブル作成
         cur.execute("""
             CREATE TABLE IF NOT EXISTS public.stock_plan (
                 product_code     TEXT PRIMARY KEY,
