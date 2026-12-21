@@ -174,7 +174,7 @@ except Exception as e:
 # メイン画面
 # ---------------------------------------------------------------------------
 st.title("📦 1月の店舗在庫・出庫依頼管理 (Lakebase連携)")
-st.caption("表の中で直接編集し、「Lakebase に保存」を押すとテーブルに反映されます。行の追加・削除もできます。")
+st.caption("表の中で直接編集し、「Lakebase に保存」を押すとテーブルに反映されます。")
 if st.session_state.pop("saved", False):
     st.success("Lakebase のテーブルを更新しました！")
 
